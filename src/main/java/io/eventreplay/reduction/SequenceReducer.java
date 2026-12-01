@@ -141,9 +141,13 @@ public final class SequenceReducer {
             if (!available()) return null;
             if (!Objects.equals(context, evaluator.cacheContext())) { stop = Termination.CONTEXT_CHANGED; return null; }
             long remaining = options.totalTimeout().toNanos() - elapsed();
+            if (remaining <= 0) { stop = Termination.RUNTIME_LIMIT; return null; }
             Duration budget = Duration.ofNanos(Math.min(remaining, options.candidateTimeout().toNanos()));
             var key = new CacheKey(List.copyOf(positions), budget, context);
-            if (useCache && context != null && cache.containsKey(key)) { hits++; return new Attempt(cache.get(key), true); }
+            if (useCache && context != null && cache.containsKey(key)) {
+                if (!available()) return null;
+                hits++; return new Attempt(cache.get(key), true);
+            }
             if (evaluations >= options.maxEvaluations()) { stop = Termination.EVALUATION_LIMIT; return null; }
             long attemptStart = nanoTime.getAsLong();
             CandidateResult result;

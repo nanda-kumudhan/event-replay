@@ -209,6 +209,16 @@ class SequenceReducerTest {
     }
 
     @Test
+    void timeSpentCheckingContextCannotStartAnEvaluationAfterTheDeadline() {
+        evaluator.contextDelay = 10;
+        var limits = new ReductionOptions(100, Duration.ofNanos(15), Duration.ofNanos(10), 1, 0);
+        var report = reducer.reduce(plan(3), TARGET, evaluator, limits);
+        assertEquals(Termination.RUNTIME_LIMIT, report.termination());
+        assertTrue(evaluator.inputs.isEmpty());
+        assertEquals(0, report.candidateEvaluations());
+    }
+
+    @Test
     void interruptedEvaluationRestoresFlagAndRetainsBest() {
         evaluator.behaviour = p -> { if (evaluator.inputs.size() > 2) throw new InterruptedException(); return YES; };
         try {
@@ -323,7 +333,8 @@ class SequenceReducerTest {
         Context context = new Context("empty state v1", "fictional execution v1");
         Behaviour behaviour = p -> YES;
         long duration;
-        @Override public Context cacheContext() { return context; }
+        long contextDelay;
+        @Override public Context cacheContext() { clock.now += contextDelay; return context; }
         public CandidateResult evaluate(ExecutionPlan plan, Duration budget) throws Exception {
             inputs.add(plan); budgets.add(budget);
             try { return behaviour.run(plan); } finally { clock.now += duration; }
