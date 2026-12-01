@@ -4,24 +4,20 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import io.eventreplay.core.Event;
 import io.eventreplay.core.JsonSupport;
+import io.eventreplay.http.BoundedBodySubscriber;
+import io.eventreplay.http.LocalHttpTarget;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -36,7 +32,7 @@ public final class HttpEventTransport implements EventTransport, AutoCloseable {
     private final ObjectWriter writer = JsonSupport.newMapper().writerFor(Event.class);
 
     public HttpEventTransport(URI endpoint, ExecutionOptions options) {
-        this.endpoint = validateEndpoint(endpoint);
+        this.endpoint = LocalHttpTarget.requireEndpoint(endpoint);
         this.options = Objects.requireNonNull(options, "options is required");
         rejectUnsafeRetries();
         client = HttpClient.newBuilder().connectTimeout(options.connectionTimeout())
@@ -73,10 +69,10 @@ public final class HttpEventTransport implements EventTransport, AutoCloseable {
                 .header("Content-Type", "application/json; charset=UTF-8").header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(bytes)).build();
         var status = new AtomicInteger();
-        var subscriber = new AtomicReference<LimitedBody>();
+        var subscriber = new AtomicReference<BoundedBodySubscriber>();
         CompletableFuture<HttpResponse<byte[]>> pending = client.sendAsync(request, info -> {
             status.set(info.statusCode());
-            var body = new LimitedBody(options.maxResponseBytes());
+            var body = new BoundedBodySubscriber(options.maxResponseBytes());
             subscriber.set(body);
             return body;
         });
@@ -112,17 +108,6 @@ public final class HttpEventTransport implements EventTransport, AutoCloseable {
         }
     }
 
-    private static URI validateEndpoint(URI uri) {
-        Objects.requireNonNull(uri, "endpoint is required");
-        if (!"http".equals(uri.getScheme()) || !("127.0.0.1".equals(uri.getHost()) || "[::1]".equals(uri.getHost()))
-                || uri.getPort() < 1 || uri.getPort() > 65535 || uri.getUserInfo() != null
-                || uri.getRawQuery() != null || uri.getRawFragment() != null
-                || uri.getPath() == null || !uri.getPath().startsWith("/")) {
-            throw new IllegalArgumentException("configure an explicit local test endpoint: http://127.0.0.1:<port>/<path> or http://[::1]:<port>/<path>");
-        }
-        return uri;
-    }
-
     private static void rejectUnsafeRetries() {
         String setting = System.getProperty("jdk.httpclient.enableAllMethodRetry");
         if (setting != null && (setting.isEmpty() || Boolean.parseBoolean(setting))) {
@@ -141,43 +126,9 @@ public final class HttpEventTransport implements EventTransport, AutoCloseable {
         return text.length() <= 512 ? text : text.substring(0, 509) + "...";
     }
 
-    private static void cancel(CompletableFuture<?> pending, LimitedBody body) {
+    private static void cancel(CompletableFuture<?> pending, BoundedBodySubscriber body) {
         pending.cancel(true);
         if (body != null) body.cancel();
     }
 
-    private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
-        private final int limit;
-        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
-        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        private volatile Flow.Subscription subscription;
-
-        private LimitedBody(int limit) { this.limit = limit; }
-        @Override public CompletionStage<byte[]> getBody() { return result; }
-        @Override public void onSubscribe(Flow.Subscription value) {
-            subscription = value;
-            if (result.isDone()) value.cancel();
-            else value.request(1);
-        }
-        @Override public void onNext(List<ByteBuffer> buffers) {
-            if (result.isDone()) return;
-            for (ByteBuffer buffer : buffers) {
-                if (buffer.remaining() > limit - bytes.size()) {
-                    subscription.cancel();
-                    result.completeExceptionally(new IOException("response exceeds " + limit + " bytes"));
-                    return;
-                }
-                byte[] chunk = new byte[buffer.remaining()];
-                buffer.get(chunk);
-                bytes.writeBytes(chunk);
-            }
-            subscription.request(1);
-        }
-        @Override public void onError(Throwable error) { result.completeExceptionally(error); }
-        @Override public void onComplete() { result.complete(bytes.toByteArray()); }
-        private void cancel() {
-            if (subscription != null) subscription.cancel();
-            result.cancel(false);
-        }
-    }
 }

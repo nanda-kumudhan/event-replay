@@ -350,6 +350,45 @@ interruption and check exceptions cannot become passes. For completed execution,
 confirmed violations take precedence over inconclusive checks, which take
 precedence over passes. HTTP rejection alone is never a business violation.
 
+The fictional-service adapter lives in `io.eventreplay.example.orders`, outside
+the generic invariant and execution packages. It reuses GET `/orders/{id}` and
+`/payments/{id}`; no sample application endpoint or database schema was changed.
+Inspection starts with scenario business IDs, follows observed links and uses
+the same explicit numeric-loopback restriction, proxy bypass, disabled redirects
+and streaming body bound as event transport. IDs are encoded as individual path
+segments. Defaults: 2 seconds to connect, 2 seconds per GET, 30 seconds total,
+200 entities and 8192 response bytes per entity. Options allow at most 5 minutes
+per budget, 1000 entities and 8192 bytes; exceeding a bound is inconclusive.
+
+Snapshots must have the exact expected fields, recognised states, matching IDs
+and numeric monetary values parsed as `BigDecimal`. Missing fields, malformed
+JSON, unrecognised 404s, response limits and I/O failures are unavailable evidence.
+Only the sample's matching `404 NOT_FOUND` response establishes absence. A valid
+200 event receipt identifies accepted entities; missing entities after acceptance
+are different from entities absent after correctly rejected events.
+
+| Identifier | What final-state checking establishes |
+| --- | --- |
+| `orders.payment-consistent` | Accepted entities exist. `CREATED` has no payment link, currency or capture. An authorised order links to an authorised payment with zero capture. A paid order links to a captured payment whose positive full authorisation equals both captured amounts. Existing payment/order links agree in both directions; currencies match and use three uppercase letters. Amounts are valid for the sample's exact decimal range. |
+| `payments.no-double-capture` | Each observed payment has a positive, valid authorisation and non-negative captured amount no greater than that authorisation. Each observed order's captured amount is valid and does not exceed its linked payment's authorisation. Missing evidence for a positive order capture or an accepted payment is inconclusive. |
+
+Comparisons use `BigDecimal.compareTo`, so `12.5` and `12.50` agree numerically;
+no floating-point conversion or rounding occurs. Results retain entity IDs,
+states, currencies and decimal evidence. Each check reports its first confirmed
+violation in sorted entity order, then considers unavailable evidence before
+passing. Rule classifications such as `payments.captured-exceeds-authorised.v1`
+and `orders.paid-without-captured-payment.v1` remain independent of observed
+amounts; entity IDs are separate evidence for later reproduction.
+
+These checks can detect excessive final captured amounts after duplicate or
+rejected events, but cannot attribute every effect to an individual delivery.
+They do not prove the absence of extra notifications, ledger entries or other
+unexposed duplicate side effects. Validated absences can pass vacuously when no
+accepted event or observed link requires the entity. Unavailable or incomplete
+evidence cannot produce a pass. Checking only final state can miss transient
+violations. Run against isolated, quiescent state: separate GETs do not provide
+an atomic snapshot across concurrent writers.
+
 ## Sample application
 
 ER-003 adds an isolated [fictional order service](samples/order-service/README.md)
