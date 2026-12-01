@@ -1,6 +1,6 @@
 # Fictional order service
 
-A local, in-memory application for EventReplay to test. This is an independent
+A local, PostgreSQL-backed application for EventReplay to test. This is an independent
 Maven project: neither it nor the framework depends on the other's Java code.
 Its `IncomingEvent` DTO accepts the framework's event envelope: `eventId`, `type`,
 `timestamp` and an object `payload`. Spring Boot stays entirely in this directory.
@@ -18,7 +18,9 @@ Flyway 12.11.0, PostgreSQL JDBC 42.7.14 and Testcontainers 2.0.5 with PostgreSQL
 
 From the repository root, copy `samples/order-service/.env.example` to
 `samples/order-service/.env` and fill in a local database user and a generated
-password. The example contains no credentials. Keep `.env` out of Git.
+password. The example contains no credentials. Keep `.env` out of Git. With the
+installed Docker Compose provider, first start the temporary rootless Podman API
+process shown below and set `DOCKER_HOST` in the terminal running Compose/tests.
 
 ```bash
 podman compose --env-file samples/order-service/.env \
@@ -102,10 +104,36 @@ content under an accepted ID is a conflict. A second capture under a new event I
 is also a conflict: captured amounts are assigned once, never accumulated.
 Failed events are not remembered and may be retried after prerequisites arrive.
 
-The in-memory store and duplicate ledger share a lock for atomic processing.
-Immutable state records are returned as snapshots; the incoming payload is copied
-defensively. `OrderService.reset()` clears all three maps for tests and is not
-exposed over HTTP. Tests use a new service or explicitly reset a context's store.
+## Transactions and persistent identity
+
+`OrderService.receive` runs in one JPA `READ_COMMITTED` transaction. Before reading
+the ledger it obtains `pg_advisory_xact_lock(1487569137)`. This database-wide event
+processing lock replaces the old JVM monitor and works across application
+instances, including requests for rows that do not yet exist. It serialises all
+event writes deliberately; this small sample makes no throughput claim. The lock
+is released by PostgreSQL on commit or rollback, including a lost connection.
+
+After the lock, the service reads the accepted envelope by UUID, checks for a
+duplicate/conflict, applies the business transition and explicitly inserts the
+accepted event. Spring commits before returning the receipt to the controller.
+Business exceptions and database failures roll back all changes. Failed events
+remain retryable. Accepted events are never merged/upserted over an existing ID.
+Read endpoints return immutable record snapshots, not managed JPA entities.
+
+Flyway V1 creates `orders`, `payments` and `processed_events`. Business IDs and
+event UUIDs are separate primary keys. Unique payment/order links enforce one
+payment per order; foreign keys also enforce that an order's linked payment
+belongs to that order. The reverse link is deferred until commit to allow both
+records to change atomically. State and monetary checks reject invalid rows.
+Amounts use `numeric(18,2)` and `BigDecimal`; API validation rejects excess scale
+before PostgreSQL can round it. The event UUID index handles duplicate lookup;
+`processed_events.order_id` is indexed for inspection.
+
+The ledger stores validated JSON payload text and the complete ISO `Instant`
+string. This preserves nanoseconds and parsed JSON number types during identity
+comparison; PostgreSQL timestamps alone have only microsecond precision.
+There is no TTL or automatic pruning. Restarts keep both state and accepted IDs.
+No reset or delete endpoint exists.
 
 ## HTTP interface
 
@@ -124,7 +152,8 @@ Envelope fields are required and unknown envelope fields are rejected. Timestamp
 must be ISO-8601 strings with an explicit UTC offset; numeric epochs are rejected.
 Duplicate JSON keys and trailing JSON documents are rejected.
 
-With a fresh application running, execute these from the repository root:
+With an empty sample database and the application running, execute these from the
+repository root (existing accepted fixtures instead return `duplicate: true`):
 
 ```bash
 curl -sS http://127.0.0.1:8080/health
@@ -145,21 +174,61 @@ The first two JSON files match the events in `../../examples/order-payment.yaml`
 The third adds full capture. Order and payment finish in `PAID` and `CAPTURED`
 states with `capturedAmount: 12.50`. The repeated request returns
 `"duplicate": true`. Changing only the capture event ID returns `409`.
-Stop the application with Ctrl+C; restarting clears all test data and accepted
-event IDs. Do not expose this unauthenticated sample outside localhost.
+Stop the application with Ctrl+C. Restarting now retains all business state and
+accepted event IDs. Do not expose this unauthenticated sample outside localhost.
+
+To reproduce restart verification, stop only the application, leave PostgreSQL
+running, then restart the same JAR with the same database environment settings.
+Repeat the capture request above: it must return `duplicate: true`, and the two
+GET requests must still show `PAID`, `CAPTURED` and `12.50`. Inspect persistence:
+
+```bash
+podman compose --env-file samples/order-service/.env -f samples/order-service/compose.yaml \
+  exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "SELECT order_id, state, captured_amount FROM orders;" \
+  -c "SELECT payment_id, state, authorised_amount, captured_amount FROM payments;" \
+  -c "SELECT event_id, event_type, order_id FROM processed_events;"'
+```
 
 ## Tests and scope
 
-`mvn ... clean verify` above runs service unit tests, MockMvc controller tests,
-and `@SpringBootTest` integration tests using real HTTP on a random localhost
-port. Test services are reset between methods, HTTP clients close after use and
-the integration context shuts down its server. None of the tests requires a
-running service or external infrastructure.
+After configuring the local toolchain and Podman socket, run the projects
+separately from the repository root:
 
-The store is unbounded and loses all data on restart. There is no persistence,
-authentication, real payment processing, partial capture or event ordering beyond
-arrival order. Health reports process availability only. The framework's mutation,
-generation and delivery engines remain outside ER-003.
+```bash
+mvn -Dmaven.repo.local="$PWD/.tools/m2" clean verify
+mvn -Dmaven.repo.local="$PWD/.tools/m2" -f samples/order-service/pom.xml clean verify
+```
+
+Sample regression tests now exercise real PostgreSQL instead of an in-memory
+store. Each test class gets a fresh Testcontainers database, Flyway migration and
+Hibernate validation. Only that disposable database is truncated between methods;
+development data is never cleared. HTTP clients and integration contexts close
+after use, and the container extension stops its containers. No H2 dependency or
+fallback exists. The root framework tests still run without containers.
+
+`PersistenceTransactionTest` covers accepted-envelope reloads, nanosecond identity,
+cross-instance duplicates, conflicting identities, competing capture IDs and
+database constraints. Its explicitly test-only deferred SQL trigger forces a
+commit failure after verifying all capture writes, then checks rollback and a
+successful retry. The trigger is never part of a migration or normal application.
+
+The database and event ledger grow without automatic retention. The sample uses
+one local database account for migrations and application access; separate roles
+and authentication are outside this local demonstration. There is no real payment
+processing, partial capture or event ordering beyond arrival order. Health reports
+process availability only. The framework's mutation, generation and delivery
+engines remain outside ER-004.
 
 Exercise: change the capture amount in a copy of the fixture, check the `409`
 response, and verify that the authorised payment still has zero captured amount.
+
+ER-004 verification on 1 December 2026 used rootless Podman 6.2.1 and its Docker
+Compose 5.8.0 provider. Both builds passed: 141 framework tests and 58 sample
+tests, with real PostgreSQL 18.7 for all sample persistence checks. A packaged-JAR
+restart retained the three accepted fixtures and recognised repeated capture.
+A separate 16-request concurrent capture produced one application and fifteen
+duplicate acknowledgements. SQL confirmed two paid orders, two captured payments
+at 12.50 each and six distinct accepted event IDs. Temporary processes were
+stopped; the local development volume was retained. These are verification
+results for this revision, not a performance benchmark.

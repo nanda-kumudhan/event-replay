@@ -3,6 +3,8 @@ package io.eventreplay.sample;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -17,14 +19,15 @@ import java.util.concurrent.Executors;
 import static io.eventreplay.sample.BusinessException.Kind.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-class OrderServiceTest {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+class OrderServiceTest extends PostgresTestSupport {
     private static final JsonMapper JSON;
     static {
         var builder = JsonMapper.builder();
         new JsonConfiguration().strictJson().customize(builder);
         JSON = builder.build();
     }
-    private final OrderService service = new OrderService();
+    @Autowired OrderService service;
 
     @Test
     void createsAuthorisesAndCapturesAnOrder() {
@@ -176,13 +179,13 @@ class OrderServiceTest {
     }
 
     @Test
-    void resetClearsEntitiesAndTheDeduplicationLedger() {
+    void isolatedTestCleanupClearsEntitiesAndTheDeduplicationLedger() {
         ready("12.50");
-        service.reset();
+        clearTestDatabase();
         expect(NOT_FOUND, () -> service.order("order-1"));
         expect(NOT_FOUND, () -> service.payment("payment-1"));
         assertFalse(service.receive(created()).duplicate());
-        expect(NOT_FOUND, () -> new OrderService().order("order-1"));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM payments", Integer.class));
     }
 
     private void ready(String amount) {

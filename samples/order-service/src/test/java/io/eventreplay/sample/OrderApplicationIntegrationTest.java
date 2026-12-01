@@ -17,6 +17,10 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -30,14 +34,12 @@ class OrderApplicationIntegrationTest extends PostgresTestSupport {
 
     @BeforeEach
     void setUp() {
-        service.reset();
         client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     }
 
     @AfterEach
     void tearDown() {
         client.close();
-        service.reset();
     }
 
     @Test
@@ -73,6 +75,30 @@ class OrderApplicationIntegrationTest extends PostgresTestSupport {
         assertEquals(200, retry.statusCode());
         assertFalse(json.readTree(retry.body()).get("duplicate").booleanValue());
         assertEquals(400, request("POST", "/events", "{malformed").statusCode());
+    }
+
+    @Test
+    void simultaneousHttpDuplicatesHaveExactlyOneBusinessEffect() throws Exception {
+        assertEquals(200, request("POST", "/events", fixture("order-created")).statusCode());
+        assertEquals(200, request("POST", "/events", fixture("payment-authorised")).statusCode());
+        String capture = fixture("payment-captured");
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(8)) {
+            Callable<Boolean> submit = () -> {
+                start.await();
+                var response = request("POST", "/events", capture);
+                assertEquals(200, response.statusCode(), response.body());
+                return json.readTree(response.body()).get("duplicate").booleanValue();
+            };
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
+            for (var action : Collections.nCopies(8, submit)) futures.add(executor.submit(action));
+            start.countDown();
+            int applied = 0;
+            for (var future : futures) if (!future.get()) applied++;
+            assertEquals(1, applied);
+        }
+        assertEquals(new BigDecimal("12.50"), service.payment("payment-demo-001").capturedAmount());
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM processed_events", Integer.class));
     }
 
     private static String fixture(String name) throws Exception {

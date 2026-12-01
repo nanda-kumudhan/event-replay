@@ -4,6 +4,7 @@ import com.github.dockerjava.api.model.ExposedPort;
 import com.github.dockerjava.api.model.PortBinding;
 import com.github.dockerjava.api.model.Ports;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -34,6 +35,11 @@ abstract class PostgresTestSupport {
     }
 
     @Autowired JdbcTemplate jdbc;
+
+    @BeforeEach
+    void isolateTestState() {
+        clearTestDatabase();
+    }
 
     void clearTestDatabase() {
         // This connection always targets the disposable Testcontainers database, never development data.

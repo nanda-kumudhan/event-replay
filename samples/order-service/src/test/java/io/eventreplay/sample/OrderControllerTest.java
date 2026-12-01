@@ -1,12 +1,11 @@
 package io.eventreplay.sample;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
@@ -20,21 +19,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(OrderController.class)
-@Import(JsonConfiguration.class)
-class OrderControllerTest {
+@SpringBootTest
+@AutoConfigureMockMvc
+class OrderControllerTest extends PostgresTestSupport {
     private static final String CREATE = """
             {"eventId":"00000000-0000-4000-8000-000000000001","type":"order.created",
              "timestamp":"2026-01-01T12:00:00Z","payload":{"orderId":"order-1"}}
             """;
     @Autowired MockMvc mvc;
-    @Autowired OrderService service;
     @Autowired JsonMapper json;
-
-    @BeforeEach
-    void reset() {
-        service.reset();
-    }
 
     @Test
     void createsAndInspectsOrdersAndAcknowledgesDuplicates() throws Exception {

@@ -1,11 +1,20 @@
 package io.eventreplay.sample;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import io.eventreplay.sample.persistence.OrderRepository;
+import io.eventreplay.sample.persistence.PaymentRepository;
+import io.eventreplay.sample.persistence.ProcessedEvent;
+import io.eventreplay.sample.persistence.ProcessedEventRepository;
+import io.eventreplay.sample.persistence.StoredOrder;
+import io.eventreplay.sample.persistence.StoredPayment;
+import jakarta.persistence.EntityManager;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
 
 import static io.eventreplay.sample.BusinessException.Kind.CONFLICT;
@@ -13,23 +22,39 @@ import static io.eventreplay.sample.BusinessException.Kind.INVALID_EVENT;
 import static io.eventreplay.sample.BusinessException.Kind.NOT_FOUND;
 import static io.eventreplay.sample.BusinessException.Kind.UNSUPPORTED_EVENT;
 
-/** All store operations share one lock so validation, state and deduplication are atomic. */
-public final class OrderService {
+/** Database transactions keep business changes and the accepted-event ledger atomic. */
+@Service
+public class OrderService {
     private static final BigDecimal ZERO = new BigDecimal("0.00");
     private static final BigDecimal MAX_AMOUNT = new BigDecimal("9999999999999999.99");
-    private final Map<String, Order> orders = new HashMap<>();
-    private final Map<String, Payment> payments = new HashMap<>();
-    private final Map<UUID, IncomingEvent> processed = new HashMap<>();
+    private final OrderRepository orders;
+    private final PaymentRepository payments;
+    private final ProcessedEventRepository processed;
+    private final EntityManager entityManager;
+    private final JsonMapper mapper;
+
+    public OrderService(OrderRepository orders, PaymentRepository payments, ProcessedEventRepository processed,
+                        EntityManager entityManager, JsonMapper mapper) {
+        this.orders = orders;
+        this.payments = payments;
+        this.processed = processed;
+        this.entityManager = entityManager;
+        this.mapper = mapper;
+    }
 
     public record Receipt(UUID eventId, boolean duplicate) { }
 
-    public synchronized Receipt receive(IncomingEvent event) {
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Receipt receive(IncomingEvent event) {
         if (event == null) {
             throw new BusinessException(INVALID_EVENT, "event is required");
         }
-        IncomingEvent previous = processed.get(event.eventId());
-        if (previous != null) {
-            if (!previous.equals(event)) {
+        // One transaction-level lock serialises this small sample across application instances.
+        // READ_COMMITTED ensures the ledger read sees the previous lock holder's commit.
+        entityManager.createNativeQuery("SELECT 1 FROM pg_advisory_xact_lock(1487569137)").getSingleResult();
+        var previous = processed.findById(event.eventId());
+        if (previous.isPresent()) {
+            if (!previous.get().snapshot(mapper).equals(event)) {
                 throw new BusinessException(CONFLICT, "eventId was already used with different content");
             }
             return new Receipt(event.eventId(), true);
@@ -42,16 +67,17 @@ public final class OrderService {
                     "supported event types: order.created, payment.authorised, payment.captured");
         }
         // Failed attempts are not recorded: they may be retried after their prerequisite arrives.
-        processed.put(event.eventId(), event);
+        // An explicit INSERT cannot silently merge over an accepted event with the same primary key.
+        entityManager.persist(new ProcessedEvent(event, text(event.payload(), "orderId"), mapper));
         return new Receipt(event.eventId(), false);
     }
 
     private void create(JsonNode payload) {
         String orderId = text(payload, "orderId");
-        if (orders.containsKey(orderId)) {
+        if (orders.existsById(orderId)) {
             throw new BusinessException(CONFLICT, "order already exists: " + orderId);
         }
-        orders.put(orderId, new Order(orderId, Order.State.CREATED, null, null, ZERO));
+        orders.save(new StoredOrder(new Order(orderId, Order.State.CREATED, null, null, ZERO)));
     }
 
     private void authorise(JsonNode payload) {
@@ -60,13 +86,13 @@ public final class OrderService {
         BigDecimal amount = amount(payload);
         String currency = currency(payload);
         Order order = order(orderId);
-        if (order.state() != Order.State.CREATED || payments.containsKey(paymentId)) {
+        if (order.state() != Order.State.CREATED || payments.existsById(paymentId)) {
             throw new BusinessException(CONFLICT, "authorisation requires a CREATED order and an unused paymentId");
         }
         Payment payment = new Payment(paymentId, orderId, Payment.State.AUTHORISED, currency, amount, ZERO);
         Order authorised = new Order(orderId, Order.State.PAYMENT_AUTHORISED, paymentId, currency, ZERO);
-        payments.put(paymentId, payment);
-        orders.put(orderId, authorised);
+        payments.save(new StoredPayment(payment));
+        orders.save(new StoredOrder(authorised));
     }
 
     private void capture(JsonNode payload) {
@@ -88,31 +114,20 @@ public final class OrderService {
         Payment captured = new Payment(paymentId, orderId, Payment.State.CAPTURED, currency,
                 payment.authorisedAmount(), amount);
         Order paid = new Order(orderId, Order.State.PAID, paymentId, currency, amount);
-        payments.put(paymentId, captured);
-        orders.put(orderId, paid);
+        payments.save(new StoredPayment(captured));
+        orders.save(new StoredOrder(paid));
     }
 
-    public synchronized Order order(String orderId) {
-        Order order = orders.get(orderId);
-        if (order == null) {
-            throw new BusinessException(NOT_FOUND, "order not found: " + orderId);
-        }
-        return order;
+    @Transactional(readOnly = true)
+    public Order order(String orderId) {
+        return orders.findById(orderId).map(StoredOrder::snapshot)
+                .orElseThrow(() -> new BusinessException(NOT_FOUND, "order not found: " + orderId));
     }
 
-    public synchronized Payment payment(String paymentId) {
-        Payment payment = payments.get(paymentId);
-        if (payment == null) {
-            throw new BusinessException(NOT_FOUND, "payment not found: " + paymentId);
-        }
-        return payment;
-    }
-
-    /** Used by tests, never exposed over HTTP. A fresh process also starts empty. */
-    public synchronized void reset() {
-        orders.clear();
-        payments.clear();
-        processed.clear();
+    @Transactional(readOnly = true)
+    public Payment payment(String paymentId) {
+        return payments.findById(paymentId).map(StoredPayment::snapshot)
+                .orElseThrow(() -> new BusinessException(NOT_FOUND, "payment not found: " + paymentId));
     }
 
     private static String text(JsonNode payload, String field) {

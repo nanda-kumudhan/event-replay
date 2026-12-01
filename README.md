@@ -161,5 +161,8 @@ under `samples/order-service`, with its own Maven POM and Spring Boot dependenci
 The framework's POM, source code and test configuration remain independent of
 Spring. Build the framework and sample separately. The sample listens on
 `127.0.0.1:8080` and processes order creation, payment authorisation and full payment
-capture events in memory. Its README documents transitions, duplicate handling,
-test isolation and executable HTTP examples.
+capture events. ER-004 persists orders, payments and accepted event identities in
+PostgreSQL using JPA transactions and Flyway migrations. Its README documents
+rootless Podman setup, transitions, transaction/concurrency decisions, test
+isolation and restart verification. The reusable framework remains independent
+of Spring Boot and JPA.
