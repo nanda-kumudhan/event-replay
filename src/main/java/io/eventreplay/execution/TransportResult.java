@@ -6,6 +6,9 @@ public record TransportResult(DeliveryOutcome outcome, Integer httpStatus, Strin
     public TransportResult {
         Objects.requireNonNull(outcome, "outcome is required");
         Objects.requireNonNull(responseBody, "responseBody is required");
+        if (responseBody.length() > ExecutionOptions.MAX_RESPONSE_BYTES) {
+            throw new IllegalArgumentException("response body exceeds the capture limit");
+        }
         if (outcome == DeliveryOutcome.NOT_ATTEMPTED || outcome == DeliveryOutcome.INTERRUPTED) {
             throw new IllegalArgumentException("transport results must describe a completed attempt");
         }

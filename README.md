@@ -257,6 +257,32 @@ HTTP 2xx is transport success; other statuses are HTTP rejection with the captur
 body. Neither outcome proves any business invariant. I/O failure, response-size
 failure and timeouts are reported separately from HTTP rejection.
 
+`PlanExecutor.execute(plan, transport, options)` consumes the saved occurrence
+list directly, including its duplicates; it never invokes the generator. It
+waits for each absolute scheduled offset using `System.nanoTime`, then sends one
+event and waits for its result before proceeding. A slow request makes later
+deliveries late; it does not change the plan or add another relative delay.
+`ExecutionTiming` allows tests to control the monotonic clock and interruptible
+waits without real sleeps. Actual start and finish offsets are recorded in
+nanoseconds alongside the original planned millisecond offsets.
+
+HTTP rejection is a known response, so execution continues. Transport failure,
+timeout or interruption stops further attempts. The immutable report contains
+the complete input plan, endpoint, options and one result per occurrence,
+including `NOT_ATTEMPTED` entries after termination. `COMPLETED` means every
+occurrence received a response, including any HTTP rejections. Interrupt status
+is preserved; an interrupted in-flight attempt is explicitly uncertain.
+
+The request budget is capped by the remaining overall budget. The default
+budgets are 2 seconds to connect, 5 seconds per request and 1 minute overall.
+Options permit at most 5 minutes for connection/request and 2 days overall.
+Plans exceeding the configured delivery limit are rejected before sending
+anything (maximum 10,000). Captured response text has a 1 MiB aggregate character
+threshold: once reached, subsequent deliveries are skipped; the final captured
+body can exceed that threshold by at most 8191 characters. Custom transports
+must honour their supplied budget and interruption contract. The caller owns
+and closes the transport.
+
 ## Sample application
 
 ER-003 adds an isolated [fictional order service](samples/order-service/README.md)

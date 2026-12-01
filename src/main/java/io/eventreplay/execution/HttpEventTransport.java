@@ -66,6 +66,7 @@ public final class HttpEventTransport implements EventTransport, AutoCloseable {
         if (bytes.length > MAX_REQUEST_BYTES) {
             return failure(DeliveryOutcome.TRANSPORT_FAILURE, null, "request exceeds 1 MiB; no request was sent");
         }
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("interrupted before transmission");
         long remaining = timeout.toNanos() - (System.nanoTime() - start);
         if (remaining <= 0) return failure(DeliveryOutcome.TIMED_OUT, null, "request budget expired before transmission");
         var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofNanos(remaining))

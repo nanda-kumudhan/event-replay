@@ -5,6 +5,9 @@ import com.sun.net.httpserver.HttpServer;
 import io.eventreplay.core.Event;
 import io.eventreplay.core.JsonSupport;
 import io.eventreplay.example.OrderEventsExample;
+import io.eventreplay.generation.DeliveryOccurrence;
+import io.eventreplay.generation.ExecutionPlan;
+import io.eventreplay.scenario.MutationConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,6 +72,26 @@ class HttpEventTransportTest {
         }
         assertEquals(List.of(precise, precise), received);
         assertEquals("application/json; charset=UTF-8", contentType.get());
+    }
+
+    @Test
+    void executorDeliversSavedPlanOverHttpAndContinuesAfterKnownRejection() throws Exception {
+        var received = new java.util.concurrent.CopyOnWriteArrayList<Event>();
+        server.createContext("/events", exchange -> {
+            received.add(JsonSupport.newMapper().readValue(exchange.getRequestBody().readAllBytes(), Event.class));
+            respond(exchange, received.size() == 2 ? 409 : 200, "fictional response");
+        });
+        var source = OrderEventsExample.events();
+        var plan = new ExecutionPlan("http test", 42, "saved-version", new MutationConfig(false, 1, 0), source,
+                List.of(new DeliveryOccurrence(0, 0, 0, 0), new DeliveryOccurrence(1, 1, 0, 0),
+                        new DeliveryOccurrence(2, 1, 1, 0)), List.of("payments.no-double-capture"));
+        try (var transport = new HttpEventTransport(endpoint(), OPTIONS)) {
+            var report = new PlanExecutor().execute(plan, transport, OPTIONS);
+            assertEquals(ExecutionReport.Status.COMPLETED, report.status());
+            assertEquals(List.of(200, 409, 200), report.deliveries().stream().map(DeliveryResult::httpStatus).toList());
+            assertEquals(List.of(source.get(0), source.get(1), source.get(1)), received);
+            assertTrue(report.elapsedNanos() > 0);
+        }
     }
 
     @ParameterizedTest
