@@ -330,6 +330,26 @@ invariant evaluation, which remains unimplemented.
 As an exercise, use the fake clock in `PlanExecutorTest` to trace why a 15 ms
 request scheduled at 0 ms makes deliveries at 10 and 20 ms start at 15 and 30 ms.
 
+## Invariant evaluation
+
+`io.eventreplay.invariant` adds an explicitly registered `Invariant<S>` interface,
+stable string identifiers and immutable `InvariantResult` values. A result is
+`PASS`, `VIOLATION` or `INCONCLUSIVE`, with an explanation, expected behaviour,
+string-valued evidence and a stable rule classification for non-passes.
+Classifications do not embed variable amounts, timestamps or exception messages.
+
+`InvariantExecutor` resolves every plan reference before calling `PlanExecutor`,
+then inspects application state once and supplies that observation to each check.
+Unknown identifiers reject the run before any delivery. Implementations and
+inspection remain application-specific; the execution engine has no business
+rules. Scenario loading still validates reference syntax without registration.
+
+Incomplete executions are conservatively inconclusive and skip inspection,
+because an uncertain request may still be changing state. Inspection failures,
+interruption and check exceptions cannot become passes. For completed execution,
+confirmed violations take precedence over inconclusive checks, which take
+precedence over passes. HTTP rejection alone is never a business violation.
+
 ## Sample application
 
 ER-003 adds an isolated [fictional order service](samples/order-service/README.md)
