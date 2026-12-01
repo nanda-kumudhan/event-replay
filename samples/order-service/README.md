@@ -54,3 +54,60 @@ The in-memory store and duplicate ledger share a lock for atomic processing.
 Immutable state records are returned as snapshots; the incoming payload is copied
 defensively. `OrderService.reset()` clears all three maps for tests and is not
 exposed over HTTP. Tests use a new service or explicitly reset a context's store.
+
+## HTTP interface
+
+| Request | Result |
+| --- | --- |
+| `POST /events` | Process one JSON event; `200` with `{eventId, duplicate}`. |
+| `GET /orders/{orderId}` | Immutable order snapshot. |
+| `GET /payments/{paymentId}` | Immutable payment snapshot. |
+| `GET /health` | `200` with `{"status":"UP"}`. |
+
+Malformed JSON/envelopes and invalid payload fields return `400 INVALID_EVENT`.
+Missing business entities return `404 NOT_FOUND`, unsupported event types return
+`422 UNSUPPORTED_EVENT`, and conflicting identities or invalid state transitions
+return `409 CONFLICT`. Errors contain `code` and an actionable `message`.
+Envelope fields are required and unknown envelope fields are rejected. Timestamps
+must be ISO-8601 strings with an explicit UTC offset; numeric epochs are rejected.
+Duplicate JSON keys and trailing JSON documents are rejected.
+
+With a fresh application running, execute these from the repository root:
+
+```bash
+curl -sS http://127.0.0.1:8080/health
+curl -sS -H 'Content-Type: application/json' \
+  --data-binary @samples/order-service/examples/order-created.json http://127.0.0.1:8080/events
+curl -sS -H 'Content-Type: application/json' \
+  --data-binary @samples/order-service/examples/payment-authorised.json http://127.0.0.1:8080/events
+curl -sS -H 'Content-Type: application/json' \
+  --data-binary @samples/order-service/examples/payment-captured.json http://127.0.0.1:8080/events
+curl -sS http://127.0.0.1:8080/orders/order-demo-001
+curl -sS http://127.0.0.1:8080/payments/payment-demo-001
+# Repeating capture acknowledges the duplicate without increasing the amount.
+curl -sS -H 'Content-Type: application/json' \
+  --data-binary @samples/order-service/examples/payment-captured.json http://127.0.0.1:8080/events
+```
+
+The first two JSON files match the events in `../../examples/order-payment.yaml`.
+The third adds full capture. Order and payment finish in `PAID` and `CAPTURED`
+states with `capturedAmount: 12.50`. The repeated request returns
+`"duplicate": true`. Changing only the capture event ID returns `409`.
+Stop the application with Ctrl+C; restarting clears all test data and accepted
+event IDs. Do not expose this unauthenticated sample outside localhost.
+
+## Tests and scope
+
+`mvn ... clean verify` above runs service unit tests, MockMvc controller tests,
+and `@SpringBootTest` integration tests using real HTTP on a random localhost
+port. Test services are reset between methods, HTTP clients close after use and
+the integration context shuts down its server. None of the tests requires a
+running service or external infrastructure.
+
+The store is unbounded and loses all data on restart. There is no persistence,
+authentication, real payment processing, partial capture or event ordering beyond
+arrival order. Health reports process availability only. The framework's mutation,
+generation and delivery engines remain outside ER-003.
+
+Exercise: change the capture amount in a copy of the fixture, check the `409`
+response, and verify that the authorised payment still has zero captured amount.

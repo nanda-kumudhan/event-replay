@@ -1,0 +1,10 @@
+{
+  "eventId": "00000000-0000-4000-8000-000000000001",
+  "type": "order.created",
+  "timestamp": "2026-01-01T12:00:00Z",
+  "payload": {
+    "orderId": "order-demo-001",
+    "items": [{"sku": "fictional-notebook", "quantity": 2, "attributes": {"colour": "blue"}}],
+    "note": null
+  }
+}

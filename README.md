@@ -153,3 +153,13 @@ java -cp "target/classes:$(cat target/runtime-classpath.txt)" \
 The loading flow is bounded file read → YAML structure check → strict Jackson
 binding → record validation and immutable copies. As a small exercise, misspell
 `duplicateCount` in a copy of the example and inspect the validation message.
+
+## Sample application
+
+ER-003 adds an isolated [fictional order service](samples/order-service/README.md)
+under `samples/order-service`, with its own Maven POM and Spring Boot dependencies.
+The framework's POM, source code and test configuration remain independent of
+Spring. Build the framework and sample separately. The sample listens on
+`127.0.0.1:8080` and processes order creation, payment authorisation and full payment
+capture events in memory. Its README documents transitions, duplicate handling,
+test isolation and executable HTTP examples.
