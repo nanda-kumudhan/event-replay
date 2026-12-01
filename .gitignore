@@ -1,0 +1,29 @@
+# Maven and Java build output
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.log
+hs_err_pid*
+replay_pid*
+
+# Local IDE metadata
+.idea/
+*.iml
+*.ipr
+*.iws
+.classpath
+.project
+.settings/
+.vscode/
+bin/
+out/
+
+# Local environment and editor files
+.env
+.env.*
+!.env.example
+*~
+*.swp
+*.swo
