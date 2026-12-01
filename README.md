@@ -2,8 +2,8 @@
 
 An event-driven failure reproduction framework under development. ER-001 provides
 immutable events; ER-002 adds immutable scenario definitions and validated YAML
-loading. Mutation execution, delivery, invariant checking and sequence reduction
-are not implemented.
+loading. ER-005 generates deterministic execution plans. Delivery, actual waiting,
+invariant checking and sequence reduction are not implemented.
 
 ## Development
 
@@ -116,8 +116,9 @@ ISO-8601 strings with `Z` or an explicit UTC offset. Payloads use the event mode
 structured maps, lists, scalars and nulls. Decimal values retain their scale.
 
 The only mutation options are `shuffle` (boolean), `duplicateCount` (integer
-0–100) and `maxDelayMillis` (integer 0–60000). These record intended shuffling,
-additional copies per event and maximum delay; ER-002 does not apply them. Use
+0–100) and `maxDelayMillis` (integer 0–60000). ER-005 interprets `duplicateCount`
+as the total number of additional deliveries for the sequence, selected from the
+original events; it is not a per-event multiplier. Use
 `false`, `0`, `0` to disable all options. Numeric and boolean strings are rejected
 where configuration requires numbers or booleans.
 
@@ -153,6 +154,58 @@ java -cp "target/classes:$(cat target/runtime-classpath.txt)" \
 The loading flow is bounded file read → YAML structure check → strict Jackson
 binding → record validation and immutable copies. As a small exercise, misspell
 `duplicateCount` in a copy of the example and inspect the validation message.
+
+## Deterministic sequence generation
+
+`new SequenceGenerator().generate(scenario)` takes an already validated `Scenario`
+and returns an immutable `ExecutionPlan` using the existing `Event` and
+`MutationConfig` models. No new runtime dependencies are required.
+
+The plan contains the scenario name, seed, generator version `java-random-v1`,
+mutation configuration, full immutable source events, ordered delivery
+occurrences and invariant references. A delivery contains its zero-based
+`position`, `sourceEventIndex`, `occurrence` and `offsetMillis`. Look up its event
+with `plan.sourceEvents().get(delivery.sourceEventIndex())`. Occurrence zero is
+the original; copies of each source are numbered 1, 2, etc. The pair
+`(sourceEventIndex, occurrence)` identifies an occurrence independently of the
+event UUID and its final sequence position. Repeated source event IDs are retained.
+
+Version 1 applies mutations in this exact order, using a fresh `java.util.Random`
+seeded with `scenario.seed()` on every call:
+
+1. Copy all original occurrence references in source order. Draw
+   `nextInt(originalEventCount)` once for each additional delivery, selecting
+   uniformly from the fixed original sequence with replacement, and append it.
+2. If `shuffle` is true, run descending Fisher–Yates over originals and copies:
+   for `i = size - 1` down to 1, swap with `nextInt(i + 1)`. With shuffle disabled,
+   all originals retain their order and selected copies follow them.
+3. Assign final positions and timing. The first delivery is at offset zero.
+   For each subsequent delivery, draw `nextInt(maxDelayMillis + 1)` and add it to
+   the previous offset. When the maximum is zero, assign zero without drawing.
+
+`maxDelayMillis` therefore limits each **gap between deliveries**, inclusively,
+not the whole plan. Offsets are non-negative and non-decreasing; generation never
+sleeps. Event timestamps are preserved business data and do not schedule delivery.
+
+The Java algorithm is the specified 48-bit linear congruential generator. Equal
+seeds and random-call sequences reproduce mutations; different seeds need not
+produce different results, including seeds with the same low 48 bits. The
+generator uses no wall clock, random UUIDs or map iteration to choose mutations.
+Changing mutation order or random draws requires a new generator version.
+
+Limits are 10,000 total deliveries and 24 hours of cumulative offsets. Before
+allocation, the generator checks the count and worst-case duration
+`(deliveryCount - 1) * maxDelayMillis`, rejecting configurations above either
+limit even if a particular seed could produce a shorter plan. Count addition is
+checked for integer overflow; duration arithmetic uses checked `long` operations.
+Plan construction also validates positions, references, unique occurrence pairs,
+original preservation and timing. Empty sequences remain invalid under the
+existing `Scenario` contract. A single event with no copies runs once at offset
+zero, regardless of its delay maximum.
+
+Source events and occurrence data are retained in the plan so a future consumer
+can follow it directly without running the random generator again. There is no
+plan execution, invariant evaluation or reduction engine in ER-005.
 
 ## Sample application
 
