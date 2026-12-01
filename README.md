@@ -231,6 +231,32 @@ shuffled two-copy example. Tests compare actual mutation data across representat
 seeds without assuming that every pair differs. As an exercise, trace the
 `(sourceEventIndex, occurrence)` pairs through that fixture's Fisher–Yates swaps.
 
+## HTTP execution
+
+ER-006's `EventTransport` performs one attempt and `HttpEventTransport` uses Java
+21 `HttpClient` to POST the existing immutable event envelope. It shares the
+JSON settings used by the plan example: ISO timestamps, exact decimal parsing
+and sorted payload keys. No new external dependency is required.
+
+Construct the HTTP transport with an explicit `http://127.0.0.1:<port>/<path>` or
+`http://[::1]:<port>/<path>` endpoint and `ExecutionOptions`. Hostnames, other
+addresses, user information, queries and fragments are rejected. The URI comes
+from execution configuration, never from scenario content. Connections bypass
+proxies, redirects are never followed and HTTP/1.1 POST is used. Leave
+`jdk.httpclient.enableAllMethodRetry` absent or false for the entire JVM lifetime;
+the transport refuses an enabled value. It never retries an uncertain POST.
+
+Connection, request and overall budgets are configured separately. Requests are
+limited to 1 MiB; captured response bodies are limited to at most 8192 bytes,
+including chunked responses without a content length. The per-request budget
+covers serialisation, connection, response headers and the entire body. Timeout
+or interruption cancels the pending exchange; this cannot guarantee that the
+application has not already processed it. Close owned transports after use.
+
+HTTP 2xx is transport success; other statuses are HTTP rejection with the captured
+body. Neither outcome proves any business invariant. I/O failure, response-size
+failure and timeouts are reported separately from HTTP rejection.
+
 ## Sample application
 
 ER-003 adds an isolated [fictional order service](samples/order-service/README.md)

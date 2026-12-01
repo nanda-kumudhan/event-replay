@@ -1,8 +1,6 @@
 package io.eventreplay.example;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.eventreplay.core.JsonSupport;
 import io.eventreplay.generation.SequenceGenerator;
 import io.eventreplay.scenario.Scenario;
 import io.eventreplay.scenario.ScenarioLoader;
@@ -24,9 +22,7 @@ public final class SequenceGenerationExample {
                     scenario.mutations(), scenario.invariants());
         }
         var plan = new SequenceGenerator().generate(scenario);
-        var mapper = new ObjectMapper().registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+        var mapper = JsonSupport.newMapper();
         System.out.println(mapper.writerWithDefaultPrettyPrinter().writeValueAsString(plan));
     }
 }
