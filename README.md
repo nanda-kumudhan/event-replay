@@ -461,6 +461,52 @@ Shared JSON configuration reads legacy plans without an additional field and
 round-trips subset provenance, including exact decimal scale. It still rejects
 unknown/missing original fields, malformed plans and trailing documents.
 
+`SequenceReducer.reduce(original, target, evaluator, options)` requires an explicit
+target, including when several invariants fail. It first verifies the original,
+then partitions surviving delivery occurrences into contiguous chunks and tries
+removing each chunk in order. A confirmed target accepts the smaller sequence
+and restarts with coarser partitions; otherwise partition granularity increases.
+It then audits every single-occurrence removal, restarting that audit if another
+removal succeeds. The empty candidate is evaluated normally against fresh state;
+an initial-state failure may have an empty reproducer. No random mutations run.
+
+`ONE_MINIMAL_FIXED_TIMING` means every single removal from the final sequence was
+conclusively rejected, with any requested final verification also passing.
+Inconclusive single-removal checks, an unstable reproducer or interrupted/budgeted
+verification leave minimality `UNVERIFIED`. This is not a globally shortest
+sequence, and it does not minimise timing, payloads or the retained source
+catalogue. Preserving absolute offsets also means removing an early event does
+not remove its initial waiting time; changed processing costs may change actual
+delivery times even though planned offsets are unchanged.
+
+`CandidateEvaluator` owns application isolation: every call must create equivalent
+fresh state, include setup/execution/inspection/cleanup in its supplied timeout,
+honour interruption and release resources before returning. It must not reset
+development data. The generic reducer contains no HTTP, Spring or database code.
+Its deadlines use an injectable monotonic clock. Defaults allow 200 actual
+evaluations, 5 minutes total, 10 seconds per candidate, two original runs and two
+additional final runs. Limits are at most 10,000 evaluations, 2 days total,
+5 minutes per candidate and 10 verification runs at either end. Final repeated
+verification can be disabled. Budgeted, cancelled or interrupted attempts cannot
+confirm a reduction. Uncooperative evaluator code cannot safely be forcibly
+terminated by this synchronous API; budget compliance is an evaluator contract.
+
+Caching is disabled unless the evaluator supplies an explicit equivalent-state
+and execution-configuration context. Use it only for deterministic controlled
+evaluators. Cache keys include retained occurrence positions and the actual
+candidate budget; the target is fixed within a run. Conclusive outcomes alone are
+cached, within that run, with a bound of 512 entries and 100,000 stored position
+references. Original/final verification always runs afresh. A changed context
+stops reduction. Repeated conclusive disagreement reports instability; an
+inconclusive verification is not treated as evidence of a different failure.
+
+The immutable `ReductionReport` retains the original and best confirmed plan,
+target signature, retained input positions, reduction percentage, actual
+evaluation/outcome counts, cache hits, elapsed time, termination reason,
+single-removal audit and reproducer evidence. No reproducer is fabricated when
+the original does not establish the target. Historical confirmed evidence remains
+available if later verification becomes unavailable or unstable.
+
 ## Sample application
 
 ER-003 adds an isolated [fictional order service](samples/order-service/README.md)
