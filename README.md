@@ -207,6 +207,30 @@ Source events and occurrence data are retained in the plan so a future consumer
 can follow it directly without running the random generator again. There is no
 plan execution, invariant evaluation or reduction engine in ER-005.
 
+Print a complete JSON plan for the existing YAML example (prepare
+`target/runtime-classpath.txt` with the dependency command above):
+
+```bash
+java -cp "target/classes:$(cat target/runtime-classpath.txt)" \
+  io.eventreplay.example.SequenceGenerationExample examples/order-payment.yaml
+# Optional seed override, without changing the YAML file:
+java -cp "target/classes:$(cat target/runtime-classpath.txt)" \
+  io.eventreplay.example.SequenceGenerationExample examples/order-payment.yaml 4096
+```
+
+Seed 42 produces source indices `[0, 1, 1]`, occurrences `[0, 0, 1]` and offsets
+`[0, 63, 98]` milliseconds for this example. Both originals remain, followed by
+one extra payment delivery. Redirecting the JSON output records all source event
+data, occurrence references and timings; no regeneration is needed to interpret
+it. Payload map keys are sorted when printing for stable output. The data model
+has a tested JSON round trip; a production plan file loader and execution engine
+are not included.
+
+`src/test/resources/generation/seed-42-deliveries.json` separately freezes a
+shuffled two-copy example. Tests compare actual mutation data across representative
+seeds without assuming that every pair differs. As an exercise, trace the
+`(sourceEventIndex, occurrence)` pairs through that fixture's Fisher–Yates swaps.
+
 ## Sample application
 
 ER-003 adds an isolated [fictional order service](samples/order-service/README.md)
