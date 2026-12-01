@@ -10,6 +10,58 @@ dependencies. Its Java/Maven requirements support the repository-local Java 21
 and Maven 3.9 toolchain. The framework keeps its existing Jackson 2/JUnit 5 setup;
 the sample uses Boot's independently managed Jackson 3/JUnit 6 setup.
 
+## PostgreSQL setup
+
+The sample's database foundation uses Boot-managed Hibernate 7.4.15.Final,
+Flyway 12.11.0, PostgreSQL JDBC 42.7.14 and Testcontainers 2.0.5 with PostgreSQL
+18.7. Flyway owns schema changes; Hibernate only validates the migrated schema.
+
+From the repository root, copy `samples/order-service/.env.example` to
+`samples/order-service/.env` and fill in a local database user and a generated
+password. The example contains no credentials. Keep `.env` out of Git.
+
+```bash
+podman compose --env-file samples/order-service/.env \
+  -f samples/order-service/compose.yaml up -d --wait
+set -a
+source samples/order-service/.env
+set +a
+```
+
+The Compose project and named volume `eventreplay-order-service-data` are separate
+from other projects. PostgreSQL binds to `127.0.0.1:55433`; the JDBC URL, port and
+database name can be changed in the local environment file. PostgreSQL 18's data
+volume mounts at `/var/lib/postgresql`. Stop it without deleting data:
+
+```bash
+podman compose --env-file samples/order-service/.env \
+  -f samples/order-service/compose.yaml stop
+```
+
+Do not use `down -v` to stop development services. Flyway runs automatically on
+application startup and records V1 in `flyway_schema_history`. Startup with
+`--spring.main.web-application-type=none` also runs migrations without an HTTP
+server. No Hibernate `create`, `update` or `create-drop` mode is used.
+
+Tests start disposable PostgreSQL containers, not the development database. For
+rootless Podman, run a temporary local API process in a separate terminal from
+the repository root, then stop that process with Ctrl+C after testing:
+
+```bash
+podman system service --time=0 "unix://$PWD/.tools/er004-podman.sock"
+```
+
+In the test terminal:
+
+```bash
+export DOCKER_HOST="unix://$PWD/.tools/er004-podman.sock"
+export TESTCONTAINERS_RYUK_DISABLED=true
+```
+
+The second setting follows Testcontainers' rootless Podman guidance. JUnit closes
+the test containers explicitly. Testcontainers tests fail if the runtime is
+unavailable; they do not silently skip or fall back to an in-memory database.
+
 From the repository root:
 
 ```bash
@@ -19,8 +71,8 @@ mvn -Dmaven.repo.local="$PWD/.tools/m2" -f samples/order-service/pom.xml clean v
 java -jar samples/order-service/target/order-service-0.1.0-SNAPSHOT.jar
 ```
 
-The server binds to `127.0.0.1:8080`. Each new process starts empty. There is no
-database, external payment system or event execution engine.
+The server binds to `127.0.0.1:8080`. There is no external payment system or event
+execution engine.
 
 ## Business rules
 

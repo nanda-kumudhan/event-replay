@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-class OrderApplicationIntegrationTest {
+class OrderApplicationIntegrationTest extends PostgresTestSupport {
     @LocalServerPort int port;
     @Autowired OrderService service;
     @Autowired JsonMapper json;

@@ -1,0 +1,20 @@
+name: eventreplay-order-service
+services:
+  postgres:
+    image: docker.io/library/postgres:18.7
+    environment:
+      POSTGRES_DB: ${ORDER_DB_NAME:-eventreplay_order}
+      POSTGRES_USER: ${ORDER_DB_USER:?Set ORDER_DB_USER in the local .env file}
+      POSTGRES_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in the local .env file}
+    ports:
+      - "127.0.0.1:${ORDER_DB_PORT:-55433}:5432"
+    volumes:
+      - order-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+volumes:
+  order-data:
+    name: eventreplay-order-service-data
