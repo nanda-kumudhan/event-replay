@@ -78,6 +78,12 @@ framework's separate [saved-plan HTTP executor](../../README.md#http-execution)
 can send the fictional fixtures to this application without adding a framework
 dependency to the sample.
 
+ER-007's [final-state checks](../../README.md#invariant-evaluation) inspect these
+existing read endpoints without changing the service, its schema or its
+transactions. Use isolated state with no concurrent writers during inspection.
+Deliberately faulty HTTP fixtures live only in the framework's test sources;
+the normal application contains no intentional business defects.
+
 ## Business rules
 
 | Event type | Required payload | Transition |

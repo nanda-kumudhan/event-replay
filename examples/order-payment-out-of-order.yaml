@@ -19,3 +19,4 @@ mutations:
   maxDelayMillis: 0
 invariants:
   - orders.payment-consistent
+  - payments.no-double-capture

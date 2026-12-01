@@ -3,8 +3,8 @@
 An event-driven failure reproduction framework under development. ER-001 provides
 immutable events; ER-002 adds immutable scenario definitions and validated YAML
 loading. ER-005 generates deterministic execution plans. ER-006 executes saved
-plans sequentially over local HTTP and records delivery reports. Invariant
-checking and sequence reduction are not implemented.
+plans sequentially over local HTTP and records delivery reports. ER-007 adds
+registered final-state business invariants. Sequence reduction is not implemented.
 
 ## Development
 
@@ -324,8 +324,8 @@ database, then stop the application and configure a second fresh database. Run
 the **same JSON file** again and compare order/payment GET responses and event
 receipts. Keep the first database intact. Business outcomes should match;
 observed timings include JVM, database and HTTP overhead and are not expected to
-match, or to equal the scheduled offsets. This verification is separate from
-invariant evaluation, which remains unimplemented.
+match, or to equal the scheduled offsets. The delivery-only example above retains
+its ER-006 report format; use the evaluated workflow below to check invariants.
 
 As an exercise, use the fake clock in `PlanExecutorTest` to trace why a 15 ms
 request scheduled at 0 ms makes deliveries at 10 and 20 ms start at 15 and 30 ms.
@@ -388,6 +388,53 @@ accepted event or observed link requires the entity. Unavailable or incomplete
 evidence cannot produce a pass. Checking only final state can miss transient
 violations. Run against isolated, quiescent state: separate GETs do not provide
 an atomic snapshot across concurrent writers.
+
+For the evaluated saved-plan workflow, start PostgreSQL and the packaged sample
+as described in its README, using a fresh isolated database. Prepare the runtime
+classpath as above, then:
+
+```bash
+java -cp "target/classes:$(cat target/runtime-classpath.txt)" \
+  io.eventreplay.example.SequenceGenerationExample examples/order-payment-capture.yaml \
+  > target/capture-plan.json
+java -cp "target/classes:$(cat target/runtime-classpath.txt)" \
+  io.eventreplay.example.InvariantExecutionExample target/capture-plan.json \
+  http://127.0.0.1:8080/ > target/evaluated-report.json
+```
+
+The required origin ends in `/` and configures both delivery and inspection for
+the same application. The combined JSON contains `execution` (the unchanged
+delivery report and complete saved plan), `invariants` and overall `status`.
+Inspect result statuses rather than the example process's exit code. The
+original order/payment scenario passes at authorisation; the complete scenario
+passes at capture, including duplicate capture. Re-running the saved complete
+plan on the same database should still pass with all receipts marked duplicate.
+Run the out-of-order fixture on a separate fresh database: its correctly rejected
+prerequisites and resulting created order pass both final-state checks.
+
+Deliberate fault fixtures are under `src/test/java` only and are excluded from
+the framework JAR and normal sample application. After `mvn verify`, execute
+them against the same saved plan to inspect real HTTP-based detection:
+
+```bash
+java -cp "target/test-classes:target/classes:$(cat target/runtime-classpath.txt)" \
+  io.eventreplay.example.orders.FaultyFixtureExample DUPLICATE_CAPTURE target/capture-plan.json
+java -cp "target/test-classes:target/classes:$(cat target/runtime-classpath.txt)" \
+  io.eventreplay.example.orders.FaultyFixtureExample INCONSISTENT_STATES target/capture-plan.json
+java -cp "target/test-classes:target/classes:$(cat target/runtime-classpath.txt)" \
+  io.eventreplay.example.orders.FaultyFixtureExample UNAVAILABLE_STATE target/capture-plan.json
+```
+
+The first deliberately increases captured amount to 25.00 after duplicate
+delivery; it yields a violation classified `payments.captured-exceeds-authorised.v1`.
+The second deliberately leaves a paid order's payment authorised; it yields
+`orders.paid-without-captured-payment.v1`. The third processes events but returns
+503 from state endpoints; both checks are inconclusive. Each fixture binds an
+ephemeral loopback port and closes it on completion. These are constructed test
+faults, not defects discovered in the normal service.
+
+Exercise: add a unit fixture with matching `PAID`/`CAPTURED` states but different
+currencies, predict its classification, then run `OrderInvariantsTest` to check.
 
 ## Sample application
 
