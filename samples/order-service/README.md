@@ -84,6 +84,12 @@ transactions. Use isolated state with no concurrent writers during inspection.
 Deliberately faulty HTTP fixtures live only in the framework's test sources;
 the normal application contains no intentional business defects.
 
+ER-008's [reduction verification](../../README.md#failure-sequence-reduction)
+uses separate fresh PostgreSQL databases to confirm that both the longer input
+and the four-delivery reproducer for a deliberately faulty fixture pass on this
+correct application. The reducer consequently returns no failing reproducer.
+No general-purpose reset endpoint, migration or fault mode was added here.
+
 ## Business rules
 
 | Event type | Required payload | Transition |

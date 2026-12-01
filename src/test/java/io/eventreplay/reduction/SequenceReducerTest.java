@@ -244,6 +244,17 @@ class SequenceReducerTest {
     }
 
     @Test
+    void cancellationDuringEvaluationKeepsEarlierConfirmedPlanAndStopsFurtherCandidates() {
+        var cancel = new AtomicBoolean();
+        evaluator.behaviour = p -> { if (evaluator.inputs.size() == 3) cancel.set(true); return YES; };
+        var report = new SequenceReducer(clock, cancel::get).reduce(plan(8), TARGET, evaluator, options(100));
+        assertEquals(Termination.CANCELLED, report.termination());
+        assertEquals(3, report.candidateEvaluations());
+        assertEquals(8, report.reducedDeliveryCount());
+        assertEquals(Minimality.UNVERIFIED, report.minimality());
+    }
+
+    @Test
     void changingOriginalFailureReproductionIsReportedAsUnstable() {
         evaluator.behaviour = p -> evaluator.inputs.size() == 1 ? YES : NO;
         var report = reducer.reduce(plan(4), TARGET, evaluator, options(100));

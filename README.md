@@ -4,7 +4,8 @@ An event-driven failure reproduction framework under development. ER-001 provide
 immutable events; ER-002 adds immutable scenario definitions and validated YAML
 loading. ER-005 generates deterministic execution plans. ER-006 executes saved
 plans sequentially over local HTTP and records delivery reports. ER-007 adds
-registered final-state business invariants. Sequence reduction is not implemented.
+registered final-state business invariants. ER-008 reduces delivery sequences
+while preserving an explicitly selected invariant failure signature.
 
 ## Development
 
@@ -436,7 +437,7 @@ faults, not defects discovered in the normal service.
 Exercise: add a unit fixture with matching `PAID`/`CAPTURED` states but different
 currencies, predict its classification, then run `OrderInvariantsTest` to check.
 
-## Failure reduction foundations
+## Failure sequence reduction
 
 `FailureSignature` identifies an explicitly selected violation by invariant ID,
 rule classification and caller-selected entity evidence (for example,
@@ -446,6 +447,8 @@ must select available stable entity keys when the failure concerns one entity.
 `CandidateResult.from` distinguishes reproduction, non-reproduction and
 inconclusive evidence using the existing invariant report. A different rule or
 entity does not reproduce the target. Partial execution never reproduces it.
+Matching uses reported invariant evidence: existing checks return their first
+violation, so additional unreported violations are not inferred.
 
 `ExecutionPlan.retaining(positions)` creates a validated occurrence subset.
 Generated plans retain their original validation. Subsets carry a full,
@@ -506,6 +509,61 @@ evaluation/outcome counts, cache hits, elapsed time, termination reason,
 single-removal audit and reproducer evidence. No reproducer is fabricated when
 the original does not establish the target. Historical confirmed evidence remains
 available if later verification becomes unavailable or unstable.
+
+Run the executable reduction example after building the framework and preparing
+`target/runtime-classpath.txt` as above:
+
+```bash
+mvn verify
+java -cp "target/test-classes:target/classes:$(cat target/runtime-classpath.txt)" \
+  io.eventreplay.example.orders.FailureReductionExample target/reduction-example \
+  > target/reduction-example-stdout.json
+```
+
+This example and its infrastructure are test-only. It reuses ER-007's explicitly
+faulty duplicate-capture fixture, extended to hold independent orders/payments.
+Every evaluator call constructs and checks a fresh empty fixture, runs the real
+sequential HTTP engine and invariant inspector, then closes all clients and the
+server. No Spring application or database is reset or made deliberately faulty.
+
+The controlled original has ten deliveries: six irrelevant deliveries for two
+other orders/payments, plus target order creation, authorisation and two delivery
+occurrences of the same capture event. It explicitly targets
+`payments.no-double-capture` / `payments.captured-exceeds-authorised.v1` for
+`paymentId=payment-demo-001`, despite the simultaneous consistency violation.
+The four retained input positions are `[1, 3, 6, 9]`, with source indices
+`[1, 3, 6, 6]` and preserved offsets `[5, 15, 30, 45]` ms: a 60% reduction.
+
+The output directory contains `original-plan.json`, `reduced-plan.json`,
+`reduction-report.json`, `independent-replay.json` and `independent-removals.json`.
+After reduction, the example independently replays the saved reproducer and
+executes every single-removal candidate afresh, bypassing reducer caches. Those
+additional checks are separate from `candidateEvaluations` in the report; its
+counter includes the original, search and configured final verification runs.
+The stderr summary reports total fresh fixture instances and measured runtime.
+The reduced JSON can be read by the existing saved-plan execution examples;
+its source catalogue is retained for provenance, but only retained deliveries run.
+
+`CorrectApplicationReductionCheck` is a separate test-only live verifier for the
+packaged correct service. Start that service on a fresh disposable PostgreSQL
+database, then run:
+
+```bash
+java -cp "target/test-classes:target/classes:$(cat target/runtime-classpath.txt)" \
+  io.eventreplay.example.CorrectApplicationReductionCheck \
+  target/reduction-example/original-plan.json http://127.0.0.1:8080/ target/correct-original-report.json
+```
+
+It requires a passing original and verifies `ORIGINAL_NOT_REPRODUCED`, one actual
+evaluation and no failing reproducer. It refuses a second evaluation rather than
+reuse changed database state. Repeat with `reduced-plan.json` on another fresh
+database. This helper is not a PostgreSQL candidate provisioner for reducing
+failing database-backed applications; such an evaluator must supply fresh state
+on every call through the generic interface.
+
+Exercise: trace the reducer's partitions for a six-event fake sequence whose
+failure requires events at positions 1 and 4. Predict each accepted removal,
+then compare with the evaluator calls in `SequenceReducerTest`.
 
 ## Sample application
 
