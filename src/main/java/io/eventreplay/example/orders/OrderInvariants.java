@@ -168,22 +168,27 @@ public final class OrderInvariants {
     }
 
     private static boolean validMoney(BigDecimal value) {
-        return value.signum() >= 0 && value.stripTrailingZeros().scale() <= 2 && value.compareTo(MAX_AMOUNT) <= 0;
+        return value.signum() >= 0 && value.compareTo(MAX_AMOUNT) <= 0 && value.stripTrailingZeros().scale() <= 2;
+    }
+
+    private static String decimalEvidence(BigDecimal value) {
+        // A short JSON number such as 1E+1000000000 must not allocate a billion-character report.
+        return Math.abs((long) value.scale()) <= 18 && value.precision() <= 38 ? value.toPlainString() : value.toString();
     }
 
     private static LinkedHashMap<String, String> orderEvidence(Order order) {
         var data = new LinkedHashMap<String, String>();
         data.put("orderId", order.orderId()); data.put("orderState", order.state().name());
         data.put("orderPaymentId", String.valueOf(order.paymentId())); data.put("orderCurrency", String.valueOf(order.currency()));
-        data.put("orderCapturedAmount", order.capturedAmount().toPlainString());
+        data.put("orderCapturedAmount", decimalEvidence(order.capturedAmount()));
         return data;
     }
 
     private static LinkedHashMap<String, String> paymentEvidence(Payment payment) {
         var data = new LinkedHashMap<String, String>();
         data.put("paymentId", payment.paymentId()); data.put("paymentOrderId", payment.orderId()); data.put("paymentState", payment.state().name());
-        data.put("paymentCurrency", payment.currency()); data.put("authorisedAmount", payment.authorisedAmount().toPlainString());
-        data.put("paymentCapturedAmount", payment.capturedAmount().toPlainString());
+        data.put("paymentCurrency", payment.currency()); data.put("authorisedAmount", decimalEvidence(payment.authorisedAmount()));
+        data.put("paymentCapturedAmount", decimalEvidence(payment.capturedAmount()));
         return data;
     }
 

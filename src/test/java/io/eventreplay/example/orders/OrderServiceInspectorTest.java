@@ -114,6 +114,15 @@ class OrderServiceInspectorTest {
         }
     }
 
+    @Test
+    void extremeExponentFromBoundedHttpResponseProducesBoundedViolationEvidence() throws Exception {
+        orderBody = orderBody.replace("12.50", "1E+10000");
+        var state = inspect(execution(OrderEventsExample.events(), false, false), InspectionOptions.defaults());
+        var result = new OrderInvariants.NoDoubleCapture().evaluate(state);
+        assertEquals(InvariantStatus.VIOLATION, result.status());
+        assertTrue(result.evidence().get("orderCapturedAmount").length() <= 128);
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {404, 500, 503, 307})
     void unexpectedHttpStatusOrUnvalidated404IsUnavailableAndRedirectsAreNotFollowed(int code) throws Exception {

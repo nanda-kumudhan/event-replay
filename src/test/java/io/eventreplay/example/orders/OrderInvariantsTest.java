@@ -45,6 +45,17 @@ class OrderInvariantsTest {
     }
 
     @Test
+    void extremeDecimalExponentCannotExpandIntoUnboundedEvidence() {
+        var result = CAPTURE.evaluate(paid("12.50", "1E+10000", "0"));
+        assertEquals(InvariantStatus.VIOLATION, result.status());
+        assertTrue(result.evidence().get("paymentCapturedAmount").length() <= 128);
+        assertEquals(new BigDecimal("1E+10000"), new BigDecimal(result.evidence().get("paymentCapturedAmount")));
+        result = CAPTURE.evaluate(paid("12.50", "100E+2147483647", "0"));
+        assertEquals(InvariantStatus.VIOLATION, result.status());
+        assertTrue(result.evidence().get("paymentCapturedAmount").length() <= 128);
+    }
+
+    @Test
     void inconsistentPaidOrderAndAuthorisedPaymentIsDetected() {
         var state = state(new Order("o", OrderStatus.PAID, "p", "GBP", amount("12.50")),
                 new Payment("p", "o", PaymentStatus.AUTHORISED, "GBP", amount("12.50"), BigDecimal.ZERO));
