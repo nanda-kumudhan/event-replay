@@ -436,6 +436,31 @@ faults, not defects discovered in the normal service.
 Exercise: add a unit fixture with matching `PAID`/`CAPTURED` states but different
 currencies, predict its classification, then run `OrderInvariantsTest` to check.
 
+## Failure reduction foundations
+
+`FailureSignature` identifies an explicitly selected violation by invariant ID,
+rule classification and caller-selected entity evidence (for example,
+`paymentId`). Amounts, explanations and timings are not identity. An entity-less
+signature is supported for application rules without entity evidence; callers
+must select available stable entity keys when the failure concerns one entity.
+`CandidateResult.from` distinguishes reproduction, non-reproduction and
+inconclusive evidence using the existing invariant report. A different rule or
+entity does not reproduce the target. Partial execution never reproduces it.
+
+`ExecutionPlan.retaining(positions)` creates a validated occurrence subset.
+Generated plans retain their original validation. Subsets carry a full,
+non-reduced `originalPlan` as provenance and must retain its metadata, source
+catalogue, occurrence identities, relative order and exact absolute offsets.
+Only delivery positions are renumbered. Copies can remain after their original
+delivery is removed, and the empty subset is supported. Removed gaps are not
+compressed: the first remaining delivery can have a non-zero offset and gaps
+can exceed the original mutation's per-gap limit. Mutation settings describe
+original generation, not the number of deliveries left after reduction.
+
+Shared JSON configuration reads legacy plans without an additional field and
+round-trips subset provenance, including exact decimal scale. It still rejects
+unknown/missing original fields, malformed plans and trailing documents.
+
 ## Sample application
 
 ER-003 adds an isolated [fictional order service](samples/order-service/README.md)
