@@ -21,6 +21,7 @@ bin/
 out/
 
 # Local environment and editor files
+.tools/
 .env
 .env.*
 !.env.example
