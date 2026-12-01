@@ -73,8 +73,10 @@ mvn -Dmaven.repo.local="$PWD/.tools/m2" -f samples/order-service/pom.xml clean v
 java -jar samples/order-service/target/order-service-0.1.0-SNAPSHOT.jar
 ```
 
-The server binds to `127.0.0.1:8080`. There is no external payment system or event
-execution engine.
+The server binds to `127.0.0.1:8080`. There is no external payment system. The
+framework's separate [saved-plan HTTP executor](../../README.md#http-execution)
+can send the fictional fixtures to this application without adding a framework
+dependency to the sample.
 
 ## Business rules
 

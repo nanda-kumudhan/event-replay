@@ -2,8 +2,9 @@
 
 An event-driven failure reproduction framework under development. ER-001 provides
 immutable events; ER-002 adds immutable scenario definitions and validated YAML
-loading. ER-005 generates deterministic execution plans. Delivery, actual waiting,
-invariant checking and sequence reduction are not implemented.
+loading. ER-005 generates deterministic execution plans. ER-006 executes saved
+plans sequentially over local HTTP and records delivery reports. Invariant
+checking and sequence reduction are not implemented.
 
 ## Development
 
@@ -26,7 +27,8 @@ mvn clean verify
 
 Production code belongs in `src/main/java`; tests belong in `src/test/java`.
 Jackson YAML and Java Time support are aligned using the Jackson 2.23.0 BOM.
-SnakeYAML 2.5 supplies low-level YAML syntax checks. No external services are used.
+SnakeYAML 2.5 supplies low-level YAML syntax checks. Framework tests use local JDK
+HTTP servers; the sample's integration tests use disposable real PostgreSQL.
 
 This checkout also has a locally downloaded OpenJDK 21.0.13.1 and Maven 3.9.16
 under ignored `.tools/`. To use these without changing Fedora's system tools:
@@ -203,9 +205,9 @@ original preservation and timing. Empty sequences remain invalid under the
 existing `Scenario` contract. A single event with no copies runs once at offset
 zero, regardless of its delay maximum.
 
-Source events and occurrence data are retained in the plan so a future consumer
-can follow it directly without running the random generator again. There is no
-plan execution, invariant evaluation or reduction engine in ER-005.
+Source events and occurrence data are retained in the plan so the ER-006 executor
+can follow it directly without running the random generator again. Generation
+does not evaluate invariants or reduce sequences.
 
 Print a complete JSON plan for the existing YAML example (prepare
 `target/runtime-classpath.txt` with the dependency command above):
@@ -223,8 +225,8 @@ Seed 42 produces source indices `[0, 1, 1]`, occurrences `[0, 0, 1]` and offsets
 one extra payment delivery. Redirecting the JSON output records all source event
 data, occurrence references and timings; no regeneration is needed to interpret
 it. Payload map keys are sorted when printing for stable output. The data model
-has a tested JSON round trip; a production plan file loader and execution engine
-are not included.
+has a tested JSON round trip and the saved-plan execution example below consumes
+this output directly.
 
 `src/test/resources/generation/seed-42-deliveries.json` separately freezes a
 shuffled two-copy example. Tests compare actual mutation data across representative
@@ -282,6 +284,51 @@ threshold: once reached, subsequent deliveries are skipped; the final captured
 body can exceed that threshold by at most 8191 characters. Custom transports
 must honour their supplied budget and interruption contract. The caller owns
 and closes the transport.
+
+Start the sample and PostgreSQL using the [sample instructions](samples/order-service/README.md).
+Use a fresh, isolated database for each independent scenario: these fictional
+fixtures deliberately reuse business and event IDs. Generate once, save, then
+execute the saved JSON (prepare the runtime classpath as above):
+
+```bash
+java -cp "target/classes:$(cat target/runtime-classpath.txt)" \
+  io.eventreplay.example.SequenceGenerationExample examples/order-payment-capture.yaml \
+  > target/capture-plan.json
+java -cp "target/classes:$(cat target/runtime-classpath.txt)" \
+  io.eventreplay.example.PlanExecutionExample target/capture-plan.json \
+  http://127.0.0.1:8080/events > target/capture-report.json
+# Optional third argument: overall execution timeout in milliseconds.
+curl --fail --silent http://127.0.0.1:8080/orders/order-demo-001
+curl --fail --silent http://127.0.0.1:8080/payments/payment-demo-001
+```
+
+`PlanExecutionExample` reads at most 8 MiB of JSON and validates the existing plan
+records before sending. Shared Jackson settings reject unknown/missing fields,
+duplicate keys, trailing values, null primitives, nesting above 64, numbers above
+128 characters and strings above 1 MiB. There is no polymorphic type loading or
+executable configuration. The endpoint is a separate required argument; it is
+not read from the plan. The example prints a report even for partial execution;
+inspect `status` and individual outcomes rather than relying on its exit code.
+
+The capture fixture with seed 42 has source references `[0, 1, 2, 2]` at planned
+offsets `[0, 45, 45, 74]` ms. A fresh sample returns four HTTP 200 responses; the
+last receipt has `duplicate: true`. The final order is `PAID`, the payment is
+`CAPTURED`, and each captured amount is exactly 12.50 GBP. The original
+`examples/order-payment.yaml` ends at `PAYMENT_AUTHORISED`, including a duplicate
+authorisation. On separate fresh state,
+`examples/order-payment-out-of-order.yaml` produces `[capture, authorisation,
+order]`: HTTP statuses `[404, 404, 200]`, final order `CREATED`, no payment.
+
+To check replay, save the capture plan once, run it against one fresh sample
+database, then stop the application and configure a second fresh database. Run
+the **same JSON file** again and compare order/payment GET responses and event
+receipts. Keep the first database intact. Business outcomes should match;
+observed timings include JVM, database and HTTP overhead and are not expected to
+match, or to equal the scheduled offsets. This verification is separate from
+invariant evaluation, which remains unimplemented.
+
+As an exercise, use the fake clock in `PlanExecutorTest` to trace why a 15 ms
+request scheduled at 0 ms makes deliveries at 10 and 20 ms start at 15 and 30 ms.
 
 ## Sample application
 

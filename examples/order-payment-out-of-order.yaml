@@ -1,0 +1,21 @@
+name: fictional capture before prerequisites
+seed: 0
+events:
+  - eventId: "00000000-0000-4000-8000-000000000001"
+    type: order.created
+    timestamp: "2026-01-01T12:00:00Z"
+    payload: {orderId: order-demo-001}
+  - eventId: "00000000-0000-4000-8000-000000000002"
+    type: payment.authorised
+    timestamp: "2026-01-01T12:00:01Z"
+    payload: {orderId: order-demo-001, paymentId: payment-demo-001, amount: 12.50, currency: GBP}
+  - eventId: "00000000-0000-4000-8000-000000000003"
+    type: payment.captured
+    timestamp: "2026-01-01T12:00:02Z"
+    payload: {orderId: order-demo-001, paymentId: payment-demo-001, amount: 12.50, currency: GBP}
+mutations:
+  shuffle: true
+  duplicateCount: 0
+  maxDelayMillis: 0
+invariants:
+  - orders.payment-consistent
