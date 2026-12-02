@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Resolve → execute unchanged plan → inspect once → evaluate the same observation for every check. */
+/** Resolve checks before delivery; evaluate them against one shared state observation. */
 public final class InvariantExecutor<S> {
     private final PlanExecutor executor;
     private final InvariantRegistry<S> registry;

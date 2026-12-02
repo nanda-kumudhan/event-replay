@@ -1,6 +1,6 @@
 package io.eventreplay.scenario;
 
-/** Configuration only; ER-002 does not apply mutations to events. */
+/** Duplicate count is sequence-wide; maximum delay bounds each inter-delivery gap. */
 public record MutationConfig(boolean shuffle, int duplicateCount, int maxDelayMillis) {
     public MutationConfig {
         if (duplicateCount < 0 || duplicateCount > 100) {

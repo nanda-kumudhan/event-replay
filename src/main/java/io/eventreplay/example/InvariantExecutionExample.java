@@ -13,7 +13,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 
-/** Saved-plan execution and final-state checking for the explicitly configured fictional order service. */
+/** Replay a saved plan and check the fictional order service's final state. */
 public final class InvariantExecutionExample {
     private InvariantExecutionExample() { }
 

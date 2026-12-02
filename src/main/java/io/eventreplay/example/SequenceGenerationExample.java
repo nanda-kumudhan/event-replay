@@ -8,7 +8,6 @@ import io.eventreplay.scenario.ScenarioLoader;
 import java.io.IOException;
 import java.nio.file.Path;
 
-/** Prints a complete plan as JSON without delivering events or waiting. */
 public final class SequenceGenerationExample {
     private SequenceGenerationExample() { }
 

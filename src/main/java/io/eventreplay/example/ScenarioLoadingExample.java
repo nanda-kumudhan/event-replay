@@ -6,7 +6,6 @@ import io.eventreplay.scenario.ScenarioLoader;
 import java.io.IOException;
 import java.nio.file.Path;
 
-/** Prints parsed configuration without applying mutations or delivering events. */
 public final class ScenarioLoadingExample {
     private ScenarioLoadingExample() {
     }

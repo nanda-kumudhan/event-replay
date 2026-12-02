@@ -14,7 +14,7 @@ import java.util.stream.IntStream;
 import static io.eventreplay.reduction.CandidateResult.Outcome;
 import static io.eventreplay.reduction.ReductionReport.*;
 
-/** Complement-based ddmin, followed by an explicit single-occurrence deletion audit. No mutation regeneration. */
+/** Reduce by chunk deletion, then audit single removals while preserving the target failure. */
 public final class SequenceReducer {
     private final LongSupplier nanoTime;
     private final BooleanSupplier cancelled;

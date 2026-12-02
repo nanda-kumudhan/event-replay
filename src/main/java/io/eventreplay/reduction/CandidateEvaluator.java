@@ -3,7 +3,7 @@ package io.eventreplay.reduction;
 import io.eventreplay.generation.ExecutionPlan;
 import java.time.Duration;
 
-/** Every invocation must use equivalent fresh state, honour its entire budget and clean up before returning. */
+/** Use equivalent fresh state; include setup and cleanup within the supplied budget. */
 @FunctionalInterface
 public interface CandidateEvaluator {
     CandidateResult evaluate(ExecutionPlan candidate, Duration budget) throws Exception;
