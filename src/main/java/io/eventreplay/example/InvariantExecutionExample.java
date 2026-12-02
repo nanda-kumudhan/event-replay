@@ -28,6 +28,7 @@ public final class InvariantExecutionExample {
              var transport = new HttpEventTransport(origin.resolve("events"), options)) {
             var report = new InvariantExecutor<>(new PlanExecutor(), registry, inspector).execute(plan, transport, options);
             System.out.println(JsonSupport.newMapper().writerWithDefaultPrettyPrinter().writeValueAsString(report));
+            ConsoleSummary.invariants(report, System.err);
         }
     }
 }

@@ -3,6 +3,7 @@ package io.eventreplay.example.orders;
 import io.eventreplay.core.Event;
 import io.eventreplay.core.JsonSupport;
 import io.eventreplay.example.OrderEventsExample;
+import io.eventreplay.example.ConsoleSummary;
 import io.eventreplay.generation.DeliveryOccurrence;
 import io.eventreplay.generation.ExecutionPlan;
 import io.eventreplay.reduction.CandidateResult;
@@ -57,9 +58,11 @@ public final class FailureReductionExample {
         mapper.writeValue(output.resolve("independent-replay.json").toFile(), replay);
         mapper.writeValue(output.resolve("independent-removals.json").toFile(), independentChecks);
         System.out.println(mapper.writeValueAsString(report));
-        System.err.println("deliberately faulty duplicate capture: " + report.originalDeliveryCount() + " -> " + report.reducedDeliveryCount()
-                + "; " + report.candidateEvaluations() + " reducer evaluations; " + evaluator.freshFixtures()
-                + " fresh fixtures including independent replay/removal checks; " + report.elapsedNanos() / 1_000_000.0 + " ms");
+        System.err.println("FIXTURE  deliberately faulty duplicate capture; not the normal application");
+        ConsoleSummary.reduction(report, System.err);
+        System.err.println("AUDIT    independent replay: " + replay.outcome() + "; " + independentChecks.size()
+                + "/" + savedPlan.deliveries().size() + " single removals rejected; " + evaluator.freshFixtures() + " fresh fixtures");
+        System.err.println("FILES    " + output.toAbsolutePath());
     }
 
     public static ExecutionPlan originalPlan() {

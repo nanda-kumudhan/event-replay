@@ -23,5 +23,6 @@ public final class SequenceGenerationExample {
         var plan = new SequenceGenerator().generate(scenario);
         var mapper = JsonSupport.newMapper();
         System.out.println(mapper.writerWithDefaultPrettyPrinter().writeValueAsString(plan));
+        ConsoleSummary.plan(plan, System.err);
     }
 }

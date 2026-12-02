@@ -46,6 +46,8 @@ class InvariantExecutionExampleTest {
             assertTrue(Files.readString(error).contains("deliberately faulty test fixture"));
             var report = JsonSupport.newMapper().readValue(Files.readAllBytes(output), InvariantExecutionReport.class);
             assertEquals(fault == FaultyOrderServiceFixture.Fault.UNAVAILABLE_STATE ? InvariantStatus.INCONCLUSIVE : InvariantStatus.VIOLATION, report.status());
+            assertTrue(Files.readString(error).contains("CHECKS   " + report.status()));
+            assertTrue(Files.readString(error).contains("REPLAY   COMPLETED"));
             assertEquals(plan, report.execution().plan());
             assertArrayEquals(original, Files.readAllBytes(file));
         } finally { process.destroyForcibly(); process.waitFor(5, TimeUnit.SECONDS); }

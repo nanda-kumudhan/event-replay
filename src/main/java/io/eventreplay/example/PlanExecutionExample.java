@@ -29,6 +29,7 @@ public final class PlanExecutionExample {
         try (var transport = new HttpEventTransport(URI.create(args[1]), options)) {
             var report = new PlanExecutor().execute(plan, transport, options);
             System.out.println(JsonSupport.newMapper().writerWithDefaultPrettyPrinter().writeValueAsString(report));
+            ConsoleSummary.execution(report, System.err);
         }
     }
 

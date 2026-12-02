@@ -28,3 +28,5 @@ out/
 *~
 *.swp
 *.swo
+
+.cache/

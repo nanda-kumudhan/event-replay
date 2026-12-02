@@ -1,5 +1,28 @@
 # Engine reference
 
+The executable JSON examples keep stdout machine-readable. Their concise progress,
+delivery and invariant summaries go to stderr, so `> report.json` remains safe.
+`COMPLETED` describes HTTP execution, not a passing business check. Inconclusive
+checks and unverified reductions are labelled explicitly. Full evidence remains
+in the JSON; terminal summaries bound long text and list at most eight failed
+or unattempted delivery details. No packaged CLI or terminal framework is added.
+
+## Local toolchain
+
+Use an existing OpenJDK 21/Maven 3.9+ installation. On this development checkout,
+ignored local tools can be selected without changing system packages:
+
+```bash
+export JAVA_HOME="$PWD/.tools/jdk-21"
+export PATH="$JAVA_HOME/bin:$PWD/.tools/maven/bin:$PATH"
+mvn --version
+```
+
+Add `-Dmaven.repo.local="$PWD/.tools/m2"` to use the existing project-local Maven
+cache. Use an absolute path for the separate sample project. Rootless Testcontainers
+configuration is in the [sample guide](../samples/order-service/README.md); its
+JUnit extension closes disposable containers even with Ryuk disabled.
+
 ## Events and scenarios
 
 `Event` contains a UUID `eventId`, non-blank `type`, caller-supplied `Instant` and string-keyed `payload`. Business IDs belong in the payload. Record equality compares all fields, including numeric types and decimal scale; an event ID alone does not imply equal contents. IDs need not be globally unique at construction.

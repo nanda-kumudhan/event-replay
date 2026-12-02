@@ -15,11 +15,14 @@ public final class ScenarioLoadingExample {
             throw new IllegalArgumentException("usage: ScenarioLoadingExample <scenario.yaml>");
         }
         Scenario scenario = new ScenarioLoader().load(Path.of(args[0]));
-        System.out.println("Scenario: " + scenario.name());
-        System.out.println("Seed: " + scenario.seed());
-        System.out.println("Events: " + scenario.events().size());
-        scenario.events().forEach(System.out::println);
-        System.out.println("Mutations: " + scenario.mutations());
-        System.out.println("Invariants: " + scenario.invariants());
+        System.out.println("SCENARIO " + scenario.name());
+        System.out.println("         seed=" + scenario.seed() + "  events=" + scenario.events().size());
+        for (int i = 0; i < scenario.events().size(); i++) {
+            var event = scenario.events().get(i);
+            System.out.println("         [" + i + "] " + event.type() + "  " + event.eventId());
+        }
+        System.out.println("MUTATE   shuffle=" + scenario.mutations().shuffle() + "  duplicates="
+                + scenario.mutations().duplicateCount() + "  max-gap=" + scenario.mutations().maxDelayMillis() + " ms");
+        System.out.println("CHECKS   " + String.join(", ", scenario.invariants()));
     }
 }

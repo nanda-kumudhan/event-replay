@@ -25,8 +25,15 @@ class FailureReductionExampleTest {
         try {
             assertTrue(process.waitFor(90, TimeUnit.SECONDS), "fixture example exceeded its verification timeout");
             assertEquals(0, process.exitValue(), Files.readString(directory.resolve("stderr.txt")));
+            String summary = Files.readString(directory.resolve("stderr.txt"));
+            assertTrue(summary.contains("FIXTURE  deliberately faulty"));
+            assertTrue(summary.contains("10 -> 4 (60.0% removed)"));
+            assertTrue(summary.contains("final replay: VERIFIED"));
+            assertTrue(summary.contains("1-minimal at fixed timing; not proven globally shortest"));
+            assertTrue(summary.contains("4/4 single removals rejected"));
             var mapper = JsonSupport.newMapper();
             var report = mapper.readValue(Files.readAllBytes(directory.resolve("reduction-report.json")), ReductionReport.class);
+            assertEquals(report, mapper.readValue(Files.readAllBytes(directory.resolve("stdout.json")), ReductionReport.class));
             assertEquals(10, report.originalDeliveryCount());
             assertEquals(4, report.reducedDeliveryCount());
             assertEquals(60.0, report.reductionPercentage());
